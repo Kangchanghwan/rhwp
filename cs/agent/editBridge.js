@@ -19,6 +19,12 @@
  *   setTheme(theme)
  *   getChrome() -> { bg, fg, border }
  *   subscribe(cb)   cb({ event: 'dirty'|'chrome'|'saveRequest'|'error', ... }) 를 부른다. 해제 함수를 돌려준다
+ *
+ * 새 탭(최상위 창)으로 열린 경우 (2026-12-16, Chrome 은 다른 출처 iframe 에 WebMCP 를 열지 않는다)
+ *   iframe 이 아니면 window.opener 를 부모로 쓴다. 출처 검사(허용 목록, 처음 요청 출처에 묶기, source 일치)는 iframe 때와 같다.
+ *   opener 와는 연결이 끊길 수 있다(탭을 닫거나 새로고침). 그래서 새 탭일 때만 saveRequest 에 id 를 붙이고,
+ *   ackTimeoutMs 안에 부모의 응답(saveRequestResult 또는 아무 요청)이 없거나 opener 가 닫혔으면 onLost(reason) 를 부른다.
+ *   부모는 { cbEdit:1, event:'notice', text, level } 로 저장 결과를 알려 줄 수 있다 -> onNotice(text, level)
  */
 import { isAllowedParentOrigin } from './bridge.js'
 
@@ -62,15 +68,38 @@ export function guessParentOrigin(win, doc, isAllowed = isAllowedParentOrigin) {
  * @param {{ win?: Window, doc?: Document, host: object, isAllowed?: (origin: string) => boolean, editor?: string }} o
  * @returns {{ dispose: () => void, ready: Promise<void> }}
  */
-export function installEditBridge({ win = globalThis.window, doc = globalThis.document, host, isAllowed = isAllowedParentOrigin, editor = 'hwp' }) {
+/** iframe 안인지 */
+export function isFramed(win) {
+  try { return !!(win.parent && win.parent !== win) } catch { return true }
+}
+/** 열어 준 창(window.opener)이 살아 있으면 돌려준다 */
+export function liveOpener(win) {
+  let o = null
+  try { o = win.opener } catch { return null }
+  if (!o || o === win) return null
+  try { if (o.closed) return null } catch { return null }
+  return o
+}
+/** cbEdit 를 켤 창인지: iframe 안이거나, Clipboard Share 가 새 탭으로 열어 opener 가 있을 때 */
+export function hasEmbedHost(win) {
+  return isFramed(win) || !!liveOpener(win)
+}
+
+export function installEditBridge({ win = globalThis.window, doc = globalThis.document, host, isAllowed = isAllowedParentOrigin, editor = 'hwp', onLost = null, onNotice = null, ackTimeoutMs = 4000 }) {
   let bound = null // 처음 받은 유효 요청의 출처
   let lastDirty = false
   let lastChrome = null
   let busy = false
   let disposed = false
   let readySent = false
+  const viaOpener = !isFramed(win) // 새 탭으로 열렸다 (부모 = window.opener)
+  let saveSeq = 0
+  let pendingAck = null
+  let ackTimer = null
 
-  const parent = () => (win.parent && win.parent !== win ? win.parent : null)
+  const parent = () => (viaOpener ? liveOpener(win) : win.parent)
+  const lost = (reason) => { if (!disposed && typeof onLost === 'function') { try { onLost(reason) } catch { /* 안내 실패는 무시 */ } } }
+  const clearAck = () => { pendingAck = null; clearTimeout(ackTimer); ackTimer = null }
 
   const emit = (msg, transfer = []) => {
     const p = parent()
@@ -104,11 +133,24 @@ export function installEditBridge({ win = globalThis.window, doc = globalThis.do
     emit({ event: 'chrome', chrome: c })
   }
 
+  // 저장 요청. iframe 은 예전 그대로, 새 탭은 id 를 붙여 응답을 기다리고 끊겼으면 onLost
+  const sendSave = () => {
+    if (!viaOpener) return emitted({ event: 'saveRequest' })
+    if (!readySent || disposed) return false
+    if (!parent()) { lost('closed'); return false }
+    const id = `s${Date.now().toString(36)}-${++saveSeq}`
+    if (!emitted({ event: 'saveRequest', id })) { lost('closed'); return false }
+    clearAck()
+    pendingAck = id
+    ackTimer = setTimeout(() => { if (pendingAck === id) { clearAck(); lost(parent() ? 'noreply' : 'closed') } }, ackTimeoutMs)
+    return true
+  }
+
   const unsubscribe = host.subscribe((e) => {
     if (!readySent) return // ready 전에는 아무것도 보내지 않는다
     if (e.event === 'dirty') sendDirty(e.dirty)
     else if (e.event === 'chrome') sendChrome()
-    else if (e.event === 'saveRequest') emit({ event: 'saveRequest' })
+    else if (e.event === 'saveRequest') sendSave()
     else if (e.event === 'error') emit({ event: 'error', code: String(e.code || 'ENGINE_ERROR'), message: String(e.message || '') })
   })
 
@@ -167,14 +209,25 @@ export function installEditBridge({ win = globalThis.window, doc = globalThis.do
     },
   }
 
+  // 부모가 보낸 이벤트: 저장 요청 응답(saveRequestResult), 안내(notice). 묶인 출처에서만 받는다
+  const onParentEvent = (ev, d) => {
+    if (!bound || ev.origin !== bound) return
+    if (d.event === 'saveRequestResult') { if (d.id === pendingAck) clearAck(); return }
+    if (d.event === 'notice' && typeof onNotice === 'function' && typeof d.text === 'string') {
+      try { onNotice(d.text.slice(0, 200), d.level === 'error' ? 'error' : 'info') } catch { /* 표시 실패는 무시 */ }
+    }
+  }
+
   const onMessage = async (ev) => {
     const d = ev.data
-    if (!isRequest(d)) return
     const p = parent()
     if (!p || ev.source !== p) return
+    if (isPlain(d) && d.cbEdit === 1 && typeof d.event === 'string' && !own(d, 'method')) return onParentEvent(ev, d)
+    if (!isRequest(d)) return
     if (!isAllowed(ev.origin)) return
     if (bound && bound !== ev.origin) return
     bound = ev.origin
+    if (pendingAck) clearAck() // 저장 요청 뒤 부모가 export 등을 부르면 연결된 것
     const reply = (msg, transfer = []) => {
       try { p.postMessage({ cbEdit: 1, id: d.id, ...msg }, bound, transfer) } catch (e) {
         try { p.postMessage({ cbEdit: 1, id: d.id, ok: false, error: { code: 'INTERNAL', message: `결과를 보낼 수 없습니다: ${e && e.message}` } }, bound) } catch { /* 부모가 없어짐 */ }
@@ -205,10 +258,12 @@ export function installEditBridge({ win = globalThis.window, doc = globalThis.do
 
   return {
     ready,
-    /** 메뉴의 저장과 같은 saveRequest 이벤트를 부모에게 보낸다. 보냈으면 true (부모를 모르거나 ready 전이면 false) */
-    requestSave: () => emitted({ event: 'saveRequest' }),
+    /** 메뉴의 저장과 같은 saveRequest 이벤트를 부모에게 보낸다. 보냈으면 true (부모를 모르거나 ready 전이면 false, 새 탭에서 원래 탭이 닫혔으면 false + onLost) */
+    requestSave: () => sendSave(),
+    viaOpener,
     dispose() {
       disposed = true
+      clearAck()
       win.removeEventListener('message', onMessage)
       try { unsubscribe && unsubscribe() } catch { /* 이미 해제 */ }
     },

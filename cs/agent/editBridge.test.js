@@ -246,3 +246,110 @@ describe('readChrome', () => {
     expect(readChrome(win, { getElementById: () => null, body })).toBe(null)
   })
 })
+
+// 새 탭(최상위 창)으로 열린 경우: parent 는 자기 자신, 부모 = window.opener
+function openerPair({ parentOrigin = PARENT } = {}) {
+  const w = windowPair({ parentOrigin })
+  w.frame.parent = w.frame
+  w.frame.opener = w.parent
+  w.parent.closed = false
+  return w
+}
+const setupOpener = (o = {}, bridgeOpts = {}) => {
+  const w = openerPair(o)
+  const host = fakeHost()
+  const lostLog = []
+  const notices = []
+  bridge = installEditBridge({ win: w.frame, doc: { referrer: `${PARENT}/room` }, host, onLost: (r) => lostLog.push(r), onNotice: (t, l) => notices.push([t, l]), ackTimeoutMs: 40, ...bridgeOpts })
+  return { ...w, host, lostLog, notices }
+}
+
+describe('새 탭 (window.opener)', () => {
+  it('isFramed / hasEmbedHost', async () => {
+    const { isFramed, hasEmbedHost } = await import('./editBridge.js')
+    const f = windowPair().frame
+    expect(isFramed(f)).toBe(true)
+    const o = openerPair().frame
+    expect(isFramed(o)).toBe(false)
+    expect(hasEmbedHost(o)).toBe(true)
+    o.opener.closed = true
+    expect(hasEmbedHost(o)).toBe(false)
+    const lone = { parent: null, opener: null }; lone.parent = lone
+    expect(hasEmbedHost(lone)).toBe(false)
+  })
+  it('ready 를 opener 로 보내고 open/export 가 된다', async () => {
+    const w = setupOpener()
+    await bridge.ready; await tick()
+    expect(w.events('ready')).toHaveLength(1)
+    expect(w.toParent[0].targetOrigin).toBe(PARENT)
+    expect((await w.call('open', { name: 'a.hwp', bytes: new Uint8Array([1, 2]).buffer })).ok).toBe(true)
+    const ex = await w.call('export', {})
+    expect(ex.ok).toBe(true)
+    expect(ex.result.ext).toBe('hwp')
+  })
+  it('보안: opener 가 아닌 창·허용 밖 출처·묶인 출처와 다른 출처는 무시한다 (iframe 과 같음)', async () => {
+    const evil = setupOpener({ parentOrigin: 'https://evil.example' })
+    const r = await Promise.race([evil.call('state', {}, 'e1'), new Promise((r) => setTimeout(() => r('none'), 80))])
+    expect(r).toBe('none')
+    bridge.dispose()
+    const w = setupOpener()
+    expect((await w.call('state', {})).ok).toBe(true)
+    for (const [src, origin, id] of [[new EventTarget(), PARENT, 'n1'], [w.parent, 'https://clipboardapp.org', 'n2']]) {
+      const ev = new Event('message')
+      Object.assign(ev, { data: { cbEdit: 1, id, method: 'state' }, origin, source: src })
+      w.frame.dispatchEvent(ev)
+    }
+    await tick(); await tick()
+    expect(w.got.find((m) => m.id === 'n1' || m.id === 'n2')).toBeUndefined()
+  })
+  it('저장: saveRequest 에 id 를 붙이고, 부모가 응답하면 끊김 안내를 하지 않는다', async () => {
+    const w = setupOpener()
+    await w.call('open', { name: 'a.hwp', bytes: new Uint8Array([1]).buffer })
+    w.host.emit({ event: 'saveRequest' })
+    await tick()
+    const sr = w.events('saveRequest').at(-1)
+    expect(typeof sr.id).toBe('string')
+    w.frame.postMessage({ cbEdit: 1, event: 'saveRequestResult', id: sr.id, ok: true }, STUDIO)
+    await new Promise((r) => setTimeout(r, 80))
+    expect(w.lostLog).toEqual([])
+  })
+  it('저장: 부모가 export 를 부르면 응답으로 친다', async () => {
+    const w = setupOpener()
+    await w.call('open', { name: 'a.hwp', bytes: new Uint8Array([1]).buffer })
+    expect(bridge.requestSave()).toBe(true)
+    await w.call('export', {})
+    await new Promise((r) => setTimeout(r, 80))
+    expect(w.lostLog).toEqual([])
+  })
+  it('끊김: 응답이 없으면(새로고침) noreply, opener 가 닫혔으면 closed 로 onLost', async () => {
+    const w = setupOpener()
+    await w.call('open', { name: 'a.hwp', bytes: new Uint8Array([1]).buffer })
+    expect(bridge.requestSave()).toBe(true)
+    await new Promise((r) => setTimeout(r, 80))
+    expect(w.lostLog).toEqual(['noreply'])
+    w.parent.closed = true
+    expect(bridge.requestSave()).toBe(false)
+    w.host.emit({ event: 'saveRequest' })
+    expect(w.lostLog).toEqual(['noreply', 'closed', 'closed'])
+  })
+  it('notice 이벤트는 묶인 출처에서만 onNotice 로', async () => {
+    const w = setupOpener()
+    w.frame.postMessage({ cbEdit: 1, event: 'notice', text: '미리' }, STUDIO) // 아직 묶이지 않음
+    await tick(); await tick()
+    expect(w.notices).toEqual([])
+    await w.call('state', {})
+    w.frame.postMessage({ cbEdit: 1, event: 'notice', text: '저장했습니다', level: 'info' }, STUDIO)
+    await tick(); await tick()
+    expect(w.notices).toEqual([['저장했습니다', 'info']])
+  })
+  it('iframe 에서는 saveRequest 에 id 를 붙이지 않고 끊김 판단도 하지 않는다 (예전 그대로)', async () => {
+    const w = windowPair()
+    const lostLog = []
+    bridge = installEditBridge({ win: w.frame, doc: { referrer: `${PARENT}/p` }, host: fakeHost(), onLost: (r) => lostLog.push(r), ackTimeoutMs: 20 })
+    await bridge.ready; await tick()
+    expect(bridge.requestSave()).toBe(true)
+    await new Promise((r) => setTimeout(r, 60))
+    expect(w.events('saveRequest')[0].id).toBeUndefined()
+    expect(lostLog).toEqual([])
+  })
+})
