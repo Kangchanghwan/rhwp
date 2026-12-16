@@ -280,7 +280,7 @@ for (const f of walk(outDir)) {
 
 // agent: Clipboard Share 의 AI 편집 함수(agent/*.js)를 studio 페이지에 함께 싣는다. 같은 출처라 facade 등을 직접 쓰고,
 // 부모와는 agent/bridge.js 의 postMessage 창구로만 대화한다. 내용 해시 폴더라 /assets/* 의 immutable 캐시를 그대로 쓴다.
-const AGENT_FILES = ['entry.js', 'bridge.js', 'editBridge.js', 'editHost.js', 'hwpAgent.js', 'hwpAgentMethods.js', 'webmcp.js']
+const AGENT_FILES = ['entry.js', 'bridge.js', 'editBridge.js', 'editHost.js', 'hwpAgent.js', 'hwpAgentMethods.js', 'webmcp.js', 'notice.js']
 const WEBMCP_ORIGIN_TRIAL_TOKEN = 'Al/WYEXeIx9yh5ZHKPU9NIB80EDVXoN4Bui3U5gpWiITG+dCTdg5wbCMOm9h8jn5GNdnaTxjFBH5ydb6zGNfNgYAAABjeyJvcmlnaW4iOiJodHRwczovL2NsaXBib2FyZGFwcC5vcmc6NDQzIiwiZmVhdHVyZSI6IldlYk1DUCIsImV4cGlyeSI6MTgwNjM2NDgwMCwiaXNTdWJkb21haW4iOnRydWV9'
 const agentSrc = join(root, 'agent')
 const agentHash = createHash('sha256')

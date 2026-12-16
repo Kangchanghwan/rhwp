@@ -290,7 +290,7 @@ export function buildTools({ agent, requestSave = null, getState = () => null, w
         const st = getState()
         if (!st || !st.loaded) return errOut('NO_DOCUMENT', 'No document is open.')
         if (!st.dirty) return out({ saved: true, requested: false, note: 'No unsaved changes.' })
-        if (!requestSave()) return errOut('NOT_READY', 'Clipboard Share is not connected yet.')
+        if (!requestSave()) return errOut('NOT_READY', 'Clipboard Share is not connected (its tab may be closed or reloaded). Ask the user to download the file from the editor instead.')
         const end = Date.now() + saveWaitMs
         while (Date.now() < end) {
           await wait(200)
