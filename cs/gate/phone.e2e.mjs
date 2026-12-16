@@ -165,9 +165,12 @@ async function openRun(label, deviceKey, query, { mobile = true } = {}) {
 async function phoneRun(label, deviceKey, query, opts = {}) {
   const h = await openRun(label, deviceKey, query);
   const { page, rec, errors, bodyText, allText, tablesText, exportHwpx, dialogs, shot, isEmbed } = h;
-  const stamp = Date.now().toString(36);
-  const MARK = `한글 입력 시험 ${stamp}`;
-  const CELL = `칸입력 ${stamp}`;
+  const MARK = '한글 입력 시험';
+  const CELL = '칸 입력 시험';
+  const PASTE = '붙임 시험';
+  const stripLayout = (x) => x.replace(/<hp:linesegarray>[\s\S]*?<\/hp:linesegarray>/g, '');
+  const stripSizes = (x) => stripLayout(x).replace(/<hp:(sz|cellSz) [^>]*\/>/g, '<hp:$1/>');
+  const diffOf = (a, b) => { let i = 0; while (i < a.length && a[i] === b[i]) i++; return { i, base: a.slice(Math.max(0, i - 200), i + 300), after: b.slice(Math.max(0, i - 200), i + 300) }; };
   try {
     await shot(opts.shotOpened ?? `${label}-opened.png`);
     // (a) 화면
@@ -182,13 +185,18 @@ async function phoneRun(label, deviceKey, query, opts = {}) {
       { shown, scroll: sc, statusVisible, registeredExtra: extra, registered: cmds.length });
 
     // (b) 탭 → 포커스 → 입력
+    const base0 = await exportHwpx();
     await page.touchscreen.tap(200, 298);
     await sleep(400);
     const focus = await page.evaluate(() => { const a = document.activeElement; return { label: a?.getAttribute?.('aria-label'), tag: a?.tagName, ce: a?.isContentEditable }; });
     await page.keyboard.insertText(MARK);
     await sleep(500);
     const body = await allText();
-    rec('b_탭과_입력', focus.label === '문서 편집 입력' && body.includes(MARK), { focus, found: body.includes(MARK) });
+    // 입력한 글만 더해졌는지: 글을 빼면 처음 문서와 같아야 한다(굵게 같은 서식·다른 글자가 따라 들어오지 않았다). 칸 크기·줄 배치 계산값은 제외
+    const typed = await exportHwpx();
+    const typedOnly = stripSizes(typed.section).split(MARK).join('') === stripSizes(base0.section) && typed.header === base0.header && typed.section.split(MARK).length === 2;
+    rec('b_탭과_입력', focus.label === '문서 편집 입력' && body.includes(MARK) && typedOnly,
+      { focus, found: body.includes(MARK), typedOnly, diffAt: typedOnly ? null : diffOf(stripSizes(base0.section), stripSizes(typed.section).split(MARK).join('')) });
     await shot(opts.shotTyped ?? `${label}-typed.png`);
 
     // (d) 표 칸 글자
@@ -201,17 +209,26 @@ async function phoneRun(label, deviceKey, query, opts = {}) {
 
     // (c) 서식·막힌 명령이 문서를 바꾸지 않는다
     const base = await exportHwpx();
+    const textBeforeKeys = await allText();
     await page.touchscreen.tap(200, 298);
     await sleep(300);
     await page.keyboard.press('Control+a');
     for (const k of BLOCKED_KEYS) { await page.keyboard.press(k); await sleep(30); }
     const cmdResults = await page.evaluate((ids) => ids.map((id) => { try { const r = window.rhwpStudio.automation.execute(id); return [id, !!(r && r.ok)]; } catch { return [id, false]; } }), BLOCKED_COMMANDS);
     const ranOk = cmdResults.filter(([, ok]) => ok).map(([id]) => id);
+    // 키·명령 직후: 아무것도 바뀌지 않아야 한다(줄 배치 계산값 linesegarray 만 빼고 글자·개체 크기·서식 속성 참조까지 그대로)
+    const afterKeys = await exportHwpx();
+    const textAfterKeys = await allText();
+    const sameTextKeys = textBeforeKeys === textAfterKeys; // 막은 단축키가 글자로 들어가지 않았다
+    const dlgKeys = await dialogs();
+    const sameHeaderKeys = base.header === afterKeys.header;
+    const sameSectionKeys = stripLayout(base.section) === stripLayout(afterKeys.section);
+    rec('c_서식·명령_무효', ranOk.length === 0 && sameTextKeys && sameHeaderKeys && sameSectionKeys && dlgKeys.length === 0,
+      { commandsRan: ranOk, sameText: sameTextKeys, textDiff: sameTextKeys ? null : diffOf(textBeforeKeys, textAfterKeys), sameHeader: sameHeaderKeys, sameSection: sameSectionKeys, diffAt: sameSectionKeys ? null : diffOf(stripLayout(base.section), stripLayout(afterKeys.section)), dialogs: dlgKeys, keys: BLOCKED_KEYS.length, commands: BLOCKED_COMMANDS.length });
     // 서식 있는 붙여넣기 → 글자만 들어간다 / 그림 파일 끌어 놓기 → 무시
     await page.keyboard.press('Escape');
     await page.touchscreen.tap(200, 298);
     await sleep(300);
-    const PASTE = `붙임 ${stamp}`;
     const tablesBefore = (await tablesText()).n;
     await page.evaluate((t) => {
       const ta = document.querySelector('[aria-label="문서 편집 입력"]');
@@ -229,16 +246,18 @@ async function phoneRun(label, deviceKey, query, opts = {}) {
     await sleep(500);
     const afterPaste = await allText();
     const tablesAfter = (await tablesText());
-    rec('c_붙여넣기는_글자만', afterPaste.includes(PASTE) && !tablesAfter.all.includes('HTMLCELL') && tablesAfter.n === tablesBefore,
-      { plainIn: afterPaste.includes(PASTE), htmlCell: tablesAfter.all.includes('HTMLCELL'), tablesBefore, tablesAfter: tablesAfter.n });
     const after = await exportHwpx();
     const dlg = await dialogs();
-    // 붙여넣은 글과 줄 배치(linesegarray)만 빼고 비교한다: 글자·문단·서식 속성 참조는 그대로여야 한다
-    const norm = (s) => s.split(PASTE).join('').replace(/<hp:linesegarray>[\s\S]*?<\/hp:linesegarray>/g, ''); // 줄 배치 계산값은 글이 늘면 달라진다
-    const sameHeader = base.header === after.header;
-    const sameSection = norm(base.section) === norm(after.section);
-    rec('c_서식·명령_무효', ranOk.length === 0 && sameHeader && sameSection && dlg.length === 0,
-      { commandsRan: ranOk, sameHeader, sameSection, diffAt: sameSection ? null : (() => { const a = norm(base.section), b = norm(after.section); let i = 0; while (i < a.length && a[i] === b[i]) i++; return { i, base: a.slice(i - 40, i + 120), after: b.slice(i - 40, i + 120) }; })(), dialogs: dlg, keys: BLOCKED_KEYS.length, commands: BLOCKED_COMMANDS.length });
+    // 붙여넣은 글 때문에 칸 줄 수가 늘면 표·칸 크기(hp:sz, hp:cellSz)가 다시 계산된다(렌더 폭·글꼴에 따라 다름).
+    // 그래서 이 단계에서는 그 크기 값만 더 뺀다. 개체 크기를 바꾸는 키·명령은 위의 엄격 비교가 잡는다.
+    const normPaste = (x) => stripSizes(x).split(PASTE).join('');
+    const pasteSameHeader = afterKeys.header === after.header;
+    const pasteSameSection = normPaste(afterKeys.section) === normPaste(after.section);
+    const picsAfter = (after.section.match(/<hp:pic[ >]/g) || []).length;
+    const picsBefore = (afterKeys.section.match(/<hp:pic[ >]/g) || []).length;
+    rec('c_붙여넣기는_글자만', afterPaste.includes(PASTE) && !tablesAfter.all.includes('HTMLCELL') && tablesAfter.n === tablesBefore && pasteSameHeader && pasteSameSection && picsAfter === picsBefore && dlg.length === 0,
+      { plainIn: afterPaste.includes(PASTE), htmlCell: tablesAfter.all.includes('HTMLCELL'), tablesBefore, tablesAfter: tablesAfter.n, pasteSameHeader, pasteSameSection, picsBefore, picsAfter, dialogs: dlg,
+        diffAt: pasteSameSection ? null : diffOf(normPaste(afterKeys.section), normPaste(after.section)) });
 
     // 컨텍스트 메뉴: 허용 항목만
     const menu = await page.evaluate(() => {
