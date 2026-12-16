@@ -197,6 +197,10 @@ jobs:
         working-directory: cs
         run: node gate/agent-tools.e2e.mjs --dist out
 
+      - name: Gate (phone text mode, mobile emulation e2e)
+        working-directory: cs
+        run: node gate/phone.e2e.mjs --dist out
+
       - name: Upload reports
         if: always()
         uses: actions/upload-artifact@v4
@@ -205,6 +209,7 @@ jobs:
           path: |
             cs/gate/report.json
             cs/gate/agent-tools.report.json
+            cs/gate/phone.report.json
             cs/.cache/build-report.json
             cs/.cache/meta.json
             cs/out/build-identity.json
