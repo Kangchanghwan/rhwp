@@ -80,3 +80,9 @@ await t.loadDocument(bytes, 'a.hwpx');                 // 로컬 글꼴 모달 �
 ### 검사
 
 `node cs/gate/agent-tools.e2e.mjs` — `RHWP_WITHOUT_AI=1` 로 빌드해(또는 `--dist <dir>`) 헤드리스 Chromium 에서 .hwpx·.hwp 각각 단계(기본 8 + 새 API 시나리오 9a~9g, 공백 10, 버튼 11)를 돌리고 `cs/gate/agent-tools.report.json`(gitignore)에 쓴다. 필요: `pkg/`(= `@rhwp/core` 0.9.1 npm 파일, 커밋 금지), `playwright`(없으면 `PLAYWRIGHT_DIR=<node_modules 가 있는 폴더>`).
+
+## 휴대폰 텍스트 모드 (`?device=phone`)
+
+주소에 `device=phone` 이 있으면(`?embed=cs` 와 함께든 아니든) 편집기가 글 입력·고치기 전용으로 열린다. 없으면 아무것도 달라지지 않는다.
+메뉴줄·도구줄·서식줄·눈금자·사이드 패널을 숨기고 상태줄은 쪽 표시만 남긴다. 명령은 허용 목록(글자 입력·지우기·Enter·커서 이동·선택·전체 선택·복사·잘라내기·붙여넣기·되돌리기·다시 실행, embed 저장 요청)만 레지스트리에 남겨 단축키·컨텍스트 메뉴·명령 실행 어디로 와도 막는다. 붙여넣기는 서식 없는 글자만, 파일·그림 끌어 놓기는 무시한다.
+저장 경로(`cs.exportDocument`, saveRequest)와 WebMCP·hwpAgent 함수 도구는 그대로다. 코드는 `studio/phone-text-mode.ts`, 시험은 `studio/phone-text-mode.test.ts` 와 `gate/phone.e2e.mjs`(모바일 에뮬레이션, `node gate/phone.e2e.mjs --dist out`).

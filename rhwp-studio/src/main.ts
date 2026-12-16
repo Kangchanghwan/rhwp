@@ -125,6 +125,7 @@ import { SidePanelController, createDomSidePanelView } from '@/view/side-panel-h
 import { navigateToSearchHit } from '@/ui/find-dialog';
 import { installCsAgentToolsGlobal } from '../../cs/studio/agent-tools-global'; // [cs]
 import { isCsEmbed, csEmbedFileCommands, csPruneEmbedChrome, installCsEmbedHost, CS_SAVE_REQUEST } from '../../cs/studio/embed-host'; // [cs]
+import { isPhoneTextMode, csPhoneLockRegistry, installCsPhoneTextMode } from '../../cs/studio/phone-text-mode'; // [cs]
 
 // 언어팩 초기화 — 정적 마크업의 라벨을 결정된 로케일로 갱신한다. 카탈로그에 없는 키는
 // 원문(ko)으로 물러나므로 번역이 없는 상태에서도 화면은 도입 전과 같다.
@@ -425,6 +426,7 @@ registry.registerAll(insertCommands);
 registry.registerAll(tableCommands);
 registry.registerAll(pageCommands);
 registry.registerAll(toolCommands);
+if (isPhoneTextMode(window.location.search)) csPhoneLockRegistry(registry); // [cs] ?device=phone: 허용 목록 밖 명령을 레지스트리에서 뺀다
 
 /**
  * embed 프로파일의 메뉴·도구막대 정리 — index.html은 그대로 두고 부트 시 런타임에
@@ -453,6 +455,7 @@ function pruneEmbedChrome(): void {
 }
 if (chromeMode === 'embed') pruneEmbedChrome();
 if (csEmbed) csPruneEmbedChrome(); // [cs]
+if (isPhoneTextMode(window.location.search)) installCsPhoneTextMode({ eventBus }); // [cs] ?device=phone: 휴대폰 텍스트 모드 화면·입력 제한
 
 if (chromeMode === 'embed') {
   // 문서 로드 전에는 InputHandler가 없어 shortcut-map 경로가 저장·인쇄 단축키를
