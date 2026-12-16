@@ -475,12 +475,12 @@ async function runSample(rel) {
     await a.c.close();
     // WebMCP 있음
     const b = await mk(() => { window.__mcp = []; Object.defineProperty(document, 'modelContext', { value: { registerTool(t) { window.__mcp.push(t); } }, configurable: true }); });
-    await b.pg.waitForFunction(() => window.__mcp.length >= 45, null, { timeout: 30000 }).catch(() => {});
+    await b.pg.waitForFunction(() => window.__mcp.length >= 7, null, { timeout: 30000 }).catch(() => {});
     const mcp = await b.pg.evaluate(async () => {
       const names = window.__mcp.map((t) => t.name);
       const t = window.__mcp.find((x) => x.name === 'list_tables');
       let exec = null; try { const r = await t.execute({}); exec = JSON.parse(r.content[0].text); } catch (e) { exec = String(e); }
-      return { count: names.length, schemaOk: window.__mcp.every((x) => x.description && x.inputSchema?.type === 'object' && typeof x.execute === 'function'), exec: typeof exec === 'object' ? { ok: exec.ok, err: exec.error?.code } : exec };
+      return { count: names.length, names, schemaOk: window.__mcp.every((x) => x.description && x.inputSchema?.type === 'object' && typeof x.execute === 'function'), exec: typeof exec === 'object' ? { ok: exec.ok, err: exec.error?.code } : exec };
     });
     await b.c.close();
     // WebMCP 가 던져도 편집기 정상
@@ -488,7 +488,7 @@ async function runSample(rel) {
     await d.pg.waitForTimeout(3000);
     const dres = await d.pg.evaluate(async () => (await window.hwpAgent.listTools()).length);
     await d.c.close();
-    rec('9g_lazy_meta_webmcp', lazy.meta === 'window.hwpAgent — call await hwpAgent.help()' && lazy.loaded === false && mcp.count === 45 && mcp.schemaOk && mcp.exec && mcp.exec.ok !== undefined && b.errs.length === 0 && dres === 45 && d.errs.length === 0 && a.errs.length === 0,
+    rec('9g_lazy_meta_webmcp', lazy.meta === 'window.hwpAgent — call await hwpAgent.help()' && lazy.loaded === false && mcp.count === 7 && ['read_page_text','find_text','list_tables','read_table','replace_text','run_plan','undo_last_edit'].every((n) => mcp.names.includes(n)) && mcp.schemaOk && mcp.exec && mcp.exec.ok !== undefined && b.errs.length === 0 && dres === 45 && d.errs.length === 0 && a.errs.length === 0,
       { lazy, mcp, throwingRegisterErrs: d.errs.slice(0, 2), listToolsAfterThrow: dres });
   }
 

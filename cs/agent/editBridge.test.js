@@ -90,6 +90,23 @@ describe('ready', () => {
   })
 })
 
+describe('requestSave (WebMCP 저장 도구용)', () => {
+  it('ready 뒤 부모를 알면 saveRequest 를 보내고 true, 모르면 보내지 않고 false', async () => {
+    const w = setup()
+    expect(bridge.requestSave()).toBe(false) // ready 전
+    await bridge.ready; await tick()
+    expect(bridge.requestSave()).toBe(true)
+    await tick(); await tick()
+    expect(w.events('saveRequest')).toHaveLength(1)
+    expect(w.toParent.at(-1).targetOrigin).toBe(PARENT)
+    const w2 = windowPair()
+    const b2 = installEditBridge({ win: w2.frame, doc: { referrer: '' }, host: fakeHost() })
+    await b2.ready; await tick()
+    expect(b2.requestSave()).toBe(false) // 부모를 모른다
+    b2.dispose()
+  })
+})
+
 describe('보안', () => {
   it('허용 목록 밖 출처·부모가 아닌 창의 요청은 무시한다', async () => {
     const w = setup({ parentOrigin: 'https://evil.example' })

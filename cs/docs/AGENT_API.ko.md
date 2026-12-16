@@ -11,7 +11,7 @@
 | `window.hwpAgent` | `window.rhwpStudio.csAgentTools` 와 같은 API 의 짧은 별칭. 처음 부를 때 플러그인을 올린다. |
 | `await hwpAgent.help()` | 한국어 + 핵심 영어 사용 설명서(약 5,800자 이하). 시작법, 모든 도구 이름과 인자, 오류 코드, 규칙이 들어 있다. 도구 목록에서 만들어서 새 도구가 생기면 자동으로 따라온다. |
 | `<meta name="ai-agent-api" content="window.hwpAgent — call await hwpAgent.help()">` | 시작할 때 `<head>` 에 넣는다. 플러그인은 올리지 않는다(게이트가 확인). |
-| WebMCP | `document.modelContext?.registerTool` 이 있을 때만, 한가한 때 플러그인을 올려 모든 도구를 `{name, description, inputSchema, execute}` 로 등록한다. 없으면 아무 일도 하지 않고, 등록이 던져도 편집기는 정상이다. `execute` 는 `{content:[{type:'text', text: JSON.stringify(callTool 결과)}]}` 를 돌려준다. |
+| WebMCP | `document.modelContext?.registerTool` 이 있을 때만, `cs/agent/webmcp.js` 가 선별한 도구를 한 묶음으로 등록한다(최대 8개): 읽기 `read_page_text`·`find_text`·`list_tables`·`read_table`(readOnlyHint + untrustedContentHint), 쓰기 `replace_text`·`run_plan`, `undo_last_edit`, 그리고 `?embed=cs` 일 때만 `save_to_clipboard_share`(consequentialHint). `set_cells`·`fill_fields` 등 나머지는 `run_plan` 의 단계로 쓴다. 이 페이지의 `window.hwpAgent.callTool` 을 감싸며 호출할 때 플러그인을 올린다. 출력은 `{content:[{type:'text', text}]}` 이고 text 는 1500자 이하 JSON 이다. 없으면 아무 일도 하지 않고, 등록이 던지면 이미 등록한 것을 되돌린다. |
 
 ## 호출
 
