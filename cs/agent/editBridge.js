@@ -79,6 +79,13 @@ export function installEditBridge({ win = globalThis.window, doc = globalThis.do
     if (target === '*' && msg.event !== 'ready') return // 부모를 모르면 ready 말고는 보내지 않는다
     try { p.postMessage({ cbEdit: 1, ...msg }, target, transfer) } catch { /* 부모가 없어짐 */ }
   }
+  const emitted = (msg) => { // 보냈는지 알려 주는 emit (WebMCP 저장 도구용)
+    const p = parent()
+    if (!p || disposed || !readySent) return false
+    const target = bound || guessParentOrigin(win, doc, isAllowed)
+    if (!target) return false
+    try { p.postMessage({ cbEdit: 1, ...msg }, target); return true } catch { return false }
+  }
 
   const sendDirty = (dirty) => {
     dirty = !!dirty
@@ -198,6 +205,8 @@ export function installEditBridge({ win = globalThis.window, doc = globalThis.do
 
   return {
     ready,
+    /** 메뉴의 저장과 같은 saveRequest 이벤트를 부모에게 보낸다. 보냈으면 true (부모를 모르거나 ready 전이면 false) */
+    requestSave: () => emitted({ event: 'saveRequest' }),
     dispose() {
       disposed = true
       win.removeEventListener('message', onMessage)
