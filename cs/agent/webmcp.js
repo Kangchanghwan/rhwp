@@ -29,6 +29,9 @@
  * truncated:true 를 붙인다(read_page_text 는 nextOffset 으로 이어 읽는다).
  */
 
+// 2026-12-16 owner 결정: 편집 도구는 rhwp 원본 45개(cs/studio/agent-tools-global.ts)를 그대로 WebMCP 에 등록한다.
+// 이 파일은 원본에 없는 Clipboard Share 저장 도구만 등록한다(?embed=cs 일 때만). 아래 읽기·쓰기 래퍼는 등록하지 않는다(원본과 겹침).
+export const REGISTERED = new Set(['save_to_clipboard_share'])
 export const MAX_OUTPUT = 1500
 export const SAVE_WAIT_MS = 8000
 
@@ -330,7 +333,7 @@ export async function installWebMcp({ doc = globalThis.document, win = globalThi
       getState: getState || (() => (win && win.rhwpStudio && win.rhwpStudio.cs ? win.rhwpStudio.cs.state() : null)),
       wait,
       saveWaitMs,
-    })
+    }).filter((t) => REGISTERED.has(t.name))
     for (const t of tools) {
       const ctrl = typeof AbortController === 'function' ? new AbortController() : { abort() {}, signal: undefined }
       const entry = { name: t.name, ctrl, handle: null }

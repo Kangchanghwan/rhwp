@@ -30,19 +30,17 @@ const text = (r) => r.content[0].text
 const json = (r) => JSON.parse(text(r))
 
 describe('등록', () => {
-  it('일반 모드: 7개, 정확한 이름, 한 묶음으로 등록', async () => {
+  it('일반 모드: 원본 45개가 WebMCP 를 맡으므로 이 파일은 아무것도 등록하지 않는다', async () => {
     const f = fakeDoc()
     const r = await installWebMcp({ doc: f.doc, getAgent: () => okAgent() })
-    expect(r.registered).toEqual(EXPECTED)
-    expect([...f.live.keys()]).toEqual(EXPECTED)
-    expect(f.live.size).toBeLessThanOrEqual(8)
-    expect(f.live.has('save_to_clipboard_share')).toBe(false)
+    expect(r.registered).toEqual([])
+    expect(f.live.size).toBe(0)
   })
-  it('embed(requestSave 있음): 저장 도구가 더해져 8개 이하이고 consequentialHint', async () => {
+  it('embed(requestSave 있음): 저장 도구 1개만 등록하고 consequentialHint', async () => {
     const f = fakeDoc()
     const r = await installWebMcp({ doc: f.doc, getAgent: () => okAgent(), requestSave: () => true })
-    expect(r.registered).toEqual([...EXPECTED, 'save_to_clipboard_share'])
-    expect(r.registered.length).toBeLessThanOrEqual(8)
+    expect(r.registered).toEqual(['save_to_clipboard_share'])
+    expect([...f.live.keys()]).toEqual(['save_to_clipboard_share'])
     expect(f.live.get('save_to_clipboard_share').annotations).toEqual({ readOnlyHint: false, consequentialHint: true })
   })
   it('읽기 도구는 readOnlyHint + untrustedContentHint, 쓰기 도구는 readOnlyHint:false 이며 consequentialHint 없음', () => {
@@ -87,26 +85,24 @@ describe('지원하지 않는 브라우저', () => {
 })
 
 describe('묶음 롤백', () => {
-  it('handle.unregister 가 있으면 그것으로 되돌린다', async () => {
-    const f = fakeDoc({ mode: 'handle', failOn: 'run_plan' })
-    const r = await installWebMcp({ doc: f.doc, getAgent: () => okAgent() })
+  it('저장 도구 등록이 던지면 아무것도 남기지 않고 오류를 돌려준다 (handle 방식)', async () => {
+    const f = fakeDoc({ mode: 'handle', failOn: 'save_to_clipboard_share' })
+    const r = await installWebMcp({ doc: f.doc, getAgent: () => okAgent(), requestSave: () => true })
     expect(r.registered).toEqual([])
-    expect(r.error).toMatch(/run_plan/)
+    expect(r.error).toMatch(/save_to_clipboard_share/)
     expect(f.live.size).toBe(0)
-    expect(f.calls.handleUnregister.sort()).toEqual(['find_text', 'list_tables', 'read_page_text', 'read_table', 'replace_text'])
   })
-  it('unregisterTool 이 있으면 그것으로 되돌린다', async () => {
-    const f = fakeDoc({ mode: 'unregisterTool', failOn: 'undo_last_edit' })
-    const r = await installWebMcp({ doc: f.doc, getAgent: () => okAgent() })
+  it('unregisterTool 방식에서도 실패 시 해제를 시도하고 던지지 않는다', async () => {
+    const f = fakeDoc({ mode: 'unregisterTool', failOn: 'save_to_clipboard_share' })
+    const r = await installWebMcp({ doc: f.doc, getAgent: () => okAgent(), requestSave: () => true })
     expect(r.registered).toEqual([])
     expect(f.live.size).toBe(0)
-    expect(f.calls.unregisterTool).toHaveLength(7) // 실패한 도구 이름도 안전하게 해제를 시도한다(없으면 무시)
+    expect(f.calls.unregisterTool).toHaveLength(1)
   })
-  it('해제 수단이 없으면 AbortSignal 만 보낸다(부분 등록이 남을 수 있음: 파일 머리말에 기록), 던지지 않는다', async () => {
-    const f = fakeDoc({ mode: 'none', failOn: 'read_table' })
-    const r = await installWebMcp({ doc: f.doc, getAgent: () => okAgent() })
+  it('해제 수단이 없어도 던지지 않는다', async () => {
+    const f = fakeDoc({ mode: 'none', failOn: 'save_to_clipboard_share' })
+    const r = await installWebMcp({ doc: f.doc, getAgent: () => okAgent(), requestSave: () => true })
     expect(r.registered).toEqual([])
-    expect(f.calls.aborted.sort()).toEqual(['find_text', 'list_tables', 'read_page_text'])
   })
   it('dispose 는 등록한 것을 모두 해제한다', async () => {
     const f = fakeDoc({ mode: 'unregisterTool' })
