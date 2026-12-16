@@ -479,7 +479,7 @@ async function runSample(rel) {
     const mcp = await b.pg.evaluate(async () => {
       const names = window.__mcp.map((t) => t.name);
       const t = window.__mcp.find((x) => x.name === 'list_tables');
-      let exec = null; try { const r = await t.execute({}); exec = JSON.parse(r.content[0].text); } catch (e) { exec = String(e); }
+      let exec = null; try { const r = await t.execute({}); const p = JSON.parse(r.content[0].text); exec = { ok: !r.isError, error: { code: p?.error?.code || p?.code } }; } catch (e) { exec = String(e); }
       return { count: names.length, names, schemaOk: window.__mcp.every((x) => x.description && x.inputSchema?.type === 'object' && typeof x.execute === 'function'), exec: typeof exec === 'object' ? { ok: exec.ok, err: exec.error?.code } : exec };
     });
     await b.c.close();
