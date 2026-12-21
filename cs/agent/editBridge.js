@@ -13,7 +13,7 @@
  *   ready: Promise            open 을 받을 수 있게 되면 이행
  *   version: string
  *   open(name, u8)  -> { pages }      실패하면 던진다
- *   export(format)  -> { bytes: Uint8Array, ext }  format 은 'hwp' | 'hwpx' | undefined(원래 형식)
+ *   export(format)  -> { bytes: Uint8Array, ext }  format 은 'hwp' | 'hwpx' | 'pdf' | undefined(원래 형식)
  *   markSaved()
  *   state()  -> { loaded, dirty, name, ext }
  *   setTheme(theme)
@@ -30,7 +30,8 @@ import { isAllowedParentOrigin } from './bridge.js'
 
 export const EDIT_METHODS = ['open', 'export', 'markSaved', 'state', 'setTheme']
 export const ACCEPTS = ['hwp', 'hwpx']
-const MIME = { hwp: 'application/x-hwp', hwpx: 'application/hwp+zip' }
+const EXPORT_FORMATS = ['hwp', 'hwpx', 'pdf'] // open 은 ACCEPTS 만, export 는 pdf 도
+const MIME = { hwp: 'application/x-hwp', hwpx: 'application/hwp+zip', pdf: 'application/pdf' }
 
 class EditError extends Error {
   constructor(code, message) { super(message); this.code = code }
@@ -180,7 +181,7 @@ export function installEditBridge({ win = globalThis.window, doc = globalThis.do
       let format
       if (a.format !== undefined && a.format !== null) {
         format = String(a.format).toLowerCase()
-        if (!ACCEPTS.includes(format)) throw bad('UNSUPPORTED', `지원하지 않는 형식입니다: ${a.format}`)
+        if (!EXPORT_FORMATS.includes(format)) throw bad('UNSUPPORTED', `지원하지 않는 형식입니다: ${a.format}`)
       }
       if (!host.state().loaded) throw bad('NO_DOCUMENT', '열린 문서가 없습니다')
       if (busy) throw bad('BUSY', '다른 작업을 처리 중입니다')

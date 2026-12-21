@@ -8,6 +8,7 @@
  *  - installCsEmbedHost(deps): window.rhwpStudio.cs 설치, ?theme= 반영, Ctrl/Cmd+S 의 브라우저 저장 막기
  */
 import type { CommandDef } from '../../rhwp-studio/src/command/types';
+import { exportPdf } from './export-pdf';
 import { setThemeMode, getEffectiveTheme } from '../../rhwp-studio/src/core/theme';
 
 export function isCsEmbed(search: string): boolean {
@@ -52,6 +53,8 @@ interface Deps {
     getSourceFormat(): string;
     exportHwp(): Uint8Array;
     exportHwpx(): Uint8Array;
+    getPageInfo(pageNum: number): { width: number; height: number };
+    renderPageSvg(pageNum: number): string;
   };
   ready: Promise<unknown>;
   /** 내장 플러그인 로드 (cbHwpAgent 에이전트가 쓰는 hwpctrl). iframe 의 부모가 RPC 로 올려 주지 않아도 에이전트가 동작하게 한다 */
@@ -104,7 +107,11 @@ export function installCsEmbedHost(deps: Deps): void {
       await deps.openBytes(data, name);
       return { pages: wasm.pageCount };
     },
-    exportDocument(format?: 'hwp' | 'hwpx') {
+    async exportDocument(format?: 'hwp' | 'hwpx' | 'pdf') {
+      if (format === 'pdf') {
+        if (!srcExt()) throw new Error('문서가 로드되지 않았습니다');
+        return { bytes: await exportPdf(wasm), ext: 'pdf' };
+      }
       const ext = format ?? srcExt();
       if (!ext) throw new Error('문서가 로드되지 않았습니다');
       const bytes = ext === 'hwpx' ? wasm.exportHwpx() : wasm.exportHwp();
