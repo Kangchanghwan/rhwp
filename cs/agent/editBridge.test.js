@@ -176,6 +176,9 @@ describe('open / export / state', () => {
     expect(r2.result).toMatchObject({ ext: 'hwpx', mime: 'application/hwp+zip' })
     expect(w.toParent.find((m) => m.data.id === r2.id).transfer).toHaveLength(1)
     expect((await w.call('export', { format: 'docx' })).error.code).toBe('UNSUPPORTED')
+    const pdf = await w.call('export', { format: 'PDF' })
+    expect(pdf.result.ext).toBe('pdf')
+    expect(pdf.result.mime).toBe('application/pdf')
     expect((await w.call('export', undefined)).ok).toBe(true)
   })
   it('export 실패는 EXPORT_FAILED', async () => {
