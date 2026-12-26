@@ -144,6 +144,8 @@ function sortAndTrim(rows: RecentDoc[]): RecentDoc[] {
  * 로 재시도한다 — 기록 자체는 남긴다.
  */
 export async function addRecentDoc(input: RecentDocInput): Promise<void> {
+  // [cs] Clipboard Share 안(?embed=cs)에서는 공용 PC 에 파일 이름을 남기지 않는다. 최근 문서 메뉴도 그 화면에는 없다
+  if (typeof window !== 'undefined' && new URLSearchParams(window.location?.search ?? '').get('embed') === 'cs') return;
   const entry: RecentDoc = {
     id: createRecentId(),
     fileName: input.fileName,
