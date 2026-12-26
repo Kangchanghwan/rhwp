@@ -478,10 +478,12 @@ let autosavePreviousMessage: string | null = null;
 
 function autosaveScheduleFromUserSettings(): AutosaveScheduleSettings {
   const settings = userSettings.getAutosaveSettings();
+  // [cs] Clipboard Share 안에서는 문서 내용을 이 기기에 남기지 않는다. 그 화면은 복구를 권하지도 않아 남겨도 쓸 곳이 없다
+  const keep = !isCsEmbed(window.location.search);
   return {
-    recoveryEnabled: settings.recoveryEnabled,
+    recoveryEnabled: keep && settings.recoveryEnabled,
     recoveryIntervalMs: settings.recoveryIntervalMinutes * 60_000,
-    idleEnabled: settings.idleSaveEnabled,
+    idleEnabled: keep && settings.idleSaveEnabled,
     idleDelayMs: settings.idleDelaySeconds * 1_000,
   };
 }
